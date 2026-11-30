@@ -16,9 +16,39 @@ pipeline {
         IMAGE_NAME = 'project-1'
         CONTAINER_NAME = 'project-1-container'
         DOCKERFILE = 'dockerfile'
+
+        SONAR_PROJECT_KEY = 'ShopEase''
     }
 
     stages {
+
+        stage('Checkout Source for SonarQube') {
+            steps {
+                git branch: 'main',
+                    url: "${REPO_URL}"
+
+                echo 'Source code checked out on Jenkins'
+            }
+        }
+
+        stage('SonarQube Code Analysis') {
+    steps {
+        script {
+            def scannerHome = tool 'SonarScanner'
+
+            withSonarQubeEnv('SonarQube') {
+                sh """
+                    ${scannerHome}/bin/sonar-scanner \
+                    -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
+                    -Dsonar.projectName=ShopEase \
+                    -Dsonar.sources=. \
+                    -Dsonar.exclusions=**/node_modules/**,**/.next/**,**/out/**,**/coverage/** \
+                    -Dsonar.sourceEncoding=UTF-8
+                """
+            }
+        }
+    }
+}
 
         stage('GitHub - Pull Latest Code') {
             steps {
@@ -128,11 +158,12 @@ pipeline {
 
     post {
         success {
-            echo 'SUCCESS: Next.js application deployed!'
+            echo 'SUCCESS: SonarQube analysis and deployment completed!'
+        
         }
 
         failure {
-            echo 'FAILED: Deployment unsuccessful.'
+            echo 'FAILED: Pipeline unsuccessful.'
             echo 'Check the Jenkins Console Output.'
         }
 
