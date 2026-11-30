@@ -17,7 +17,7 @@ pipeline {
         CONTAINER_NAME = 'project-1-container'
         DOCKERFILE = 'dockerfile'
 
-        SONAR_PROJECT_KEY = 'ShopEase''
+        SONAR_PROJECT_KEY = 'ShopEase'
     }
 
     stages {
@@ -49,6 +49,23 @@ pipeline {
         }
     }
 }
+
+stage('SonarQube Quality Gate') {
+    steps {
+        timeout(time: 5, unit: 'MINUTES') {
+            script {
+                def qg = waitForQualityGate()
+
+                echo "Quality Gate Status: ${qg.status}"
+
+                if (qg.status != 'OK') {
+                    error "Quality Gate failed: ${qg.status}"
+                }
+            }
+        }
+    }
+}
+
 
         stage('GitHub - Pull Latest Code') {
             steps {
