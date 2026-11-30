@@ -19,8 +19,7 @@ pipeline {
 
         SONAR_PROJECT_KEY = 'ShopEase'
     }
-
-    stages {
+        stages {
 
         stage('Checkout Source for SonarQube') {
             steps {
