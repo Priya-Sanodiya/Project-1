@@ -17,7 +17,7 @@ pipeline {
         CONTAINER_NAME = 'project-1-container'
         DOCKERFILE = 'dockerfile'
 
-        SONAR_PROJECT_KEY = 'shopease'
+        SONAR_PROJECT_KEY = 'ShopEase'
     }
 
     stages {
