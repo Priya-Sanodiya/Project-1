@@ -16,8 +16,12 @@ COPY . .
 # Build Next.js application
 RUN npm run build
 
+
 # Stage 2: Nginx server
 FROM nginx:alpine
+
+# Update Alpine packages to patched versions
+RUN apk update && apk upgrade --no-cache
 
 # Remove default Nginx files
 RUN rm -rf /usr/share/nginx/html/*
@@ -31,3 +35,5 @@ COPY nginx.conf /etc/nginx/conf.d/default.conf
 EXPOSE 80
 
 CMD ["nginx", "-g", "daemon off;"]
+
+
