@@ -17,9 +17,10 @@ pipeline {
         CONTAINER_NAME = 'project-1-container'
         DOCKERFILE = 'dockerfile'
 
-        SONAR_PROJECT_KEY = 'ShopEase'
+        SONAR_PROJECT_KEY = 'shopease'
     }
-        stages {
+
+    stages {
 
         stage('Checkout Source for SonarQube') {
             steps {
@@ -31,40 +32,39 @@ pipeline {
         }
 
         stage('SonarQube Code Analysis') {
-    steps {
-        script {
-            def scannerHome = tool 'SonarScanner'
+            steps {
+                script {
+                    def scannerHome = tool 'SonarScanner'
 
-            withSonarQubeEnv('SonarQube') {
-                sh """
-                    ${scannerHome}/bin/sonar-scanner \
-                    -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
-                    -Dsonar.projectName=ShopEase \
-                    -Dsonar.sources=. \
-                    -Dsonar.exclusions=**/node_modules/**,**/.next/**,**/out/**,**/coverage/** \
-                    -Dsonar.sourceEncoding=UTF-8
-                """
-            }
-        }
-    }
-}
-
-stage('SonarQube Quality Gate') {
-    steps {
-        timeout(time: 5, unit: 'MINUTES') {
-            script {
-                def qg = waitForQualityGate()
-
-                echo "Quality Gate Status: ${qg.status}"
-
-                if (qg.status != 'OK') {
-                    error "Quality Gate failed: ${qg.status}"
+                    withSonarQubeEnv('SonarQube') {
+                        sh """
+                            ${scannerHome}/bin/sonar-scanner \
+                            -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
+                            -Dsonar.projectName=ShopEase \
+                            -Dsonar.sources=. \
+                            -Dsonar.exclusions=**/node_modules/**,**/.next/**,**/out/**,**/coverage/** \
+                            -Dsonar.sourceEncoding=UTF-8
+                        """
+                    }
                 }
             }
         }
-    }
-}
 
+        stage('SonarQube Quality Gate') {
+            steps {
+                timeout(time: 5, unit: 'MINUTES') {
+                    script {
+                        def qg = waitForQualityGate()
+
+                        echo "Quality Gate Status: ${qg.status}"
+
+                        if (qg.status != 'OK') {
+                            error "Quality Gate failed: ${qg.status}"
+                        }
+                    }
+                }
+            }
+        }
 
         stage('GitHub - Pull Latest Code') {
             steps {
@@ -129,6 +129,36 @@ stage('SonarQube Quality Gate') {
             }
         }
 
+        // NEW STAGE: TRIVY SECURITY SCAN
+        stage('Trivy Security Scan') {
+            steps {
+                sshagent(credentials: ['app-server-ssh']) {
+                    sh '''
+                        ssh ${APP_USER}@${APP_SERVER} "
+                            set -e
+
+                            echo 'Starting Trivy Security Scan'
+
+                            trivy image \
+                                --severity HIGH,CRITICAL \
+                                --exit-code 0 \
+                                ${IMAGE_NAME}:${BUILD_NUMBER}
+
+                            trivy image \
+                                --severity HIGH,CRITICAL \
+                                --exit-code 0 \
+                                --format json \
+                                --output ${REPO_DIR}/trivy-report-${BUILD_NUMBER}.json \
+                                ${IMAGE_NAME}:${BUILD_NUMBER}
+
+                            echo 'Trivy Security Scan completed'
+                            echo 'Security report generated'
+                        "
+                    '''
+                }
+            }
+        }
+
         stage('Deploy Container') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
@@ -174,8 +204,7 @@ stage('SonarQube Quality Gate') {
 
     post {
         success {
-            echo 'SUCCESS: SonarQube analysis and deployment completed!'
-        
+            echo 'SUCCESS: SonarQube, Trivy scan and deployment completed!'
         }
 
         failure {
