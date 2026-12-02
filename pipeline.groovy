@@ -159,6 +159,27 @@ pipeline {
                 echo 'Trivy report archived successfully'
             }
         }
+        
+stage('Trivy Security Quality Gate') {
+    steps {
+        sshagent(credentials: ['app-server-ssh']) {
+            sh '''
+                ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
+                    set -e
+
+                    echo 'Checking HIGH and CRITICAL vulnerabilities...'
+
+                    trivy image \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 1 \
+                        ${IMAGE_NAME}:${BUILD_NUMBER}
+
+                    echo 'Security Quality Gate PASSED!'
+                "
+            '''
+        }
+    }
+}
 
         stage('Deploy Container') {
             steps {
