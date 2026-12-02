@@ -2,31 +2,26 @@
 pipeline {
     agent any
 
-    options {
-        timestamps()
-        disableConcurrentBuilds()
-    }
-
     environment {
-        APP_SERVER = '172.31.9.86'
-        APP_USER = 'ubuntu'
-        REPO_URL = 'https://github.com/Priya-Sanodiya/Project-1.git'
-        REPO_DIR = '/home/ubuntu/Project-1'
+        APP_USER       = 'ubuntu'
+        APP_SERVER     = '172.31.9.86'
+        REPO_DIR       = '/home/ubuntu/Project-1'
 
-        IMAGE_NAME = 'project-1'
+        GIT_REPO       = 'https://github.com/Priya-Sanodiya/Project-1.git'
+        GIT_BRANCH     = 'main'
+
+        IMAGE_NAME     = 'project-1'
         CONTAINER_NAME = 'project-1-container'
-        DOCKERFILE = 'dockerfile'
 
         SONAR_PROJECT_KEY = 'ShopEase'
     }
 
+    stages {
 
-stage('Checkout Source for SonarQube') {
+        stage('Checkout SCM') {
             steps {
-                git branch: 'main',
-                    url: "${REPO_URL}"
-
-                echo 'Source code checked out on Jenkins'
+                echo 'Checking out source code from GitHub'
+                checkout scm
             }
         }
 
@@ -52,15 +47,7 @@ stage('Checkout Source for SonarQube') {
         stage('SonarQube Quality Gate') {
             steps {
                 timeout(time: 5, unit: 'MINUTES') {
-                    script {
-                        def qg = waitForQualityGate()
-
-                        echo "Quality Gate Status: ${qg.status}"
-
-                        if (qg.status != 'OK') {
-                            error "Quality Gate failed: ${qg.status}"
-                        }
-                    }
+                    waitForQualityGate abortPipeline: true
                 }
             }
         }
@@ -69,19 +56,16 @@ stage('Checkout Source for SonarQube') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
                     sh '''
-                        ssh ${APP_USER}@${APP_SERVER} "
+                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
                             set -e
-
                             if [ -d ${REPO_DIR}/.git ]; then
                                 cd ${REPO_DIR}
-                                git fetch origin main
-                                git reset --hard origin/main
+                                git fetch origin
+                                git reset --hard origin/${GIT_BRANCH}
                             else
-                                git clone ${REPO_URL} ${REPO_DIR}
+                                git clone -b ${GIT_BRANCH} ${GIT_REPO} ${REPO_DIR}
                             fi
-
                             echo 'Latest GitHub code downloaded'
-                            git log -1 --oneline
                         "
                     '''
                 }
@@ -92,15 +76,15 @@ stage('Checkout Source for SonarQube') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
                     sh '''
-                        ssh ${APP_USER}@${APP_SERVER} "
+                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
                             set -e
                             cd ${REPO_DIR}
 
-                            test -f ${DOCKERFILE}
+                            test -f dockerfile
                             test -f nginx.conf
-                            test -f next.config.ts
+                            test -f package.json
 
-                            echo 'Docker and Nginx configuration found'
+                            echo 'Docker files validation successful'
                         "
                     '''
                 }
@@ -111,29 +95,28 @@ stage('Checkout Source for SonarQube') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
                     sh '''
-                        ssh ${APP_USER}@${APP_SERVER} "
+                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
                             set -e
                             cd ${REPO_DIR}
 
                             docker build \
-                                --pull \
                                 -t ${IMAGE_NAME}:${BUILD_NUMBER} \
                                 -t ${IMAGE_NAME}:latest \
-                                -f ${DOCKERFILE} .
+                                -f dockerfile .
 
                             echo 'Docker image built successfully'
+                            docker images ${IMAGE_NAME}
                         "
                     '''
                 }
             }
         }
 
-        // NEW STAGE: TRIVY SECURITY SCAN
         stage('Trivy Security Scan') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
                     sh '''
-                        ssh ${APP_USER}@${APP_SERVER} "
+                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
                             set -e
 
                             echo 'Starting Trivy Security Scan'
@@ -157,32 +140,31 @@ stage('Checkout Source for SonarQube') {
                 }
             }
         }
-        
 
         stage('Archive Trivy Report') {
-    steps {
-        sshagent(credentials: ['app-server-ssh']) {
-            sh '''
-                scp ${APP_USER}@${APP_SERVER}:${REPO_DIR}/trivy-report-${BUILD_NUMBER}.json \
-                    trivy-report-${BUILD_NUMBER}.json
-            '''
+            steps {
+                sshagent(credentials: ['app-server-ssh']) {
+                    sh '''
+                        scp -o StrictHostKeyChecking=no \
+                            ${APP_USER}@${APP_SERVER}:${REPO_DIR}/trivy-report-${BUILD_NUMBER}.json \
+                            trivy-report-${BUILD_NUMBER}.json
+                    '''
+                }
+
+                archiveArtifacts(
+                    artifacts: "trivy-report-${BUILD_NUMBER}.json",
+                    fingerprint: true
+                )
+
+                echo 'Trivy report archived successfully'
+            }
         }
-
-        archiveArtifacts(
-            artifacts: "trivy-report-${BUILD_NUMBER}.json",
-            fingerprint: true
-        )
-
-        echo 'Trivy security report archived successfully'
-    }
-}
-
 
         stage('Deploy Container') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
                     sh '''
-                        ssh ${APP_USER}@${APP_SERVER} "
+                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
                             set -e
 
                             docker rm -f ${CONTAINER_NAME} || true
@@ -205,7 +187,7 @@ stage('Checkout Source for SonarQube') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
                     sh '''
-                        ssh ${APP_USER}@${APP_SERVER} "
+                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
                             set -e
 
                             docker inspect -f '{{.State.Running}}' \
@@ -223,7 +205,7 @@ stage('Checkout Source for SonarQube') {
 
     post {
         success {
-            echo 'SUCCESS: SonarQube, Trivy scan and deployment completed!'
+            echo 'SUCCESS: SonarQube, Trivy scan, report archiving and deployment completed!'
         }
 
         failure {
@@ -236,3 +218,4 @@ stage('Checkout Source for SonarQube') {
         }
     }
 }
+
