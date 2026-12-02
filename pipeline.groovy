@@ -99,10 +99,10 @@ pipeline {
                             set -e
                             cd ${REPO_DIR}
 
-                            docker build \
-                                -t ${IMAGE_NAME}:${BUILD_NUMBER} \
-                                -t ${IMAGE_NAME}:latest \
-                                -f dockerfile .
+                            docker build --pull --no-cache \
+    -t ${IMAGE_NAME}:${BUILD_NUMBER} \
+    -t ${IMAGE_NAME}:latest \
+    -f dockerfile .
 
                             echo 'Docker image built successfully'
                             docker images ${IMAGE_NAME}
