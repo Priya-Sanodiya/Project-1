@@ -20,9 +20,8 @@ pipeline {
         SONAR_PROJECT_KEY = 'ShopEase'
     }
 
-    stages {
 
-        stage('Checkout Source for SonarQube') {
+stage('Checkout Source for SonarQube') {
             steps {
                 git branch: 'main',
                     url: "${REPO_URL}"
@@ -158,6 +157,26 @@ pipeline {
                 }
             }
         }
+        
+
+        stage('Archive Trivy Report') {
+    steps {
+        sshagent(credentials: ['app-server-ssh']) {
+            sh '''
+                scp ${APP_USER}@${APP_SERVER}:${REPO_DIR}/trivy-report-${BUILD_NUMBER}.json \
+                    trivy-report-${BUILD_NUMBER}.json
+            '''
+        }
+
+        archiveArtifacts(
+            artifacts: "trivy-report-${BUILD_NUMBER}.json",
+            fingerprint: true
+        )
+
+        echo 'Trivy security report archived successfully'
+    }
+}
+
 
         stage('Deploy Container') {
             steps {
