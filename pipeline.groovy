@@ -5,13 +5,17 @@ pipeline {
     environment {
         APP_USER       = 'ubuntu'
         APP_SERVER     = '172.31.9.86'
-        REPO_DIR       = '/home/ubuntu/Project-1'
 
         GIT_REPO       = 'https://github.com/Priya-Sanodiya/Project-1.git'
         GIT_BRANCH     = 'main'
 
         IMAGE_NAME     = 'project-1'
         CONTAINER_NAME = 'project-1-container'
+
+        AWS_REGION     = 'ap-south-1'
+        ECR_REGISTRY   = '370910343687.dkr.ecr.ap-south-1.amazonaws.com'
+        ECR_REPOSITORY = 'shopease-frontend'
+        ECR_IMAGE      = '370910343687.dkr.ecr.ap-south-1.amazonaws.com/shopease-frontend'
 
         SONAR_PROJECT_KEY = 'ShopEase'
     }
@@ -52,153 +56,149 @@ pipeline {
             }
         }
 
-        stage('GitHub - Pull Latest Code') {
-            steps {
-                sshagent(credentials: ['app-server-ssh']) {
-                    sh '''
-                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
-                            set -e
-                            if [ -d ${REPO_DIR}/.git ]; then
-                                cd ${REPO_DIR}
-                                git fetch origin
-                                git reset --hard origin/${GIT_BRANCH}
-                            else
-                                git clone -b ${GIT_BRANCH} ${GIT_REPO} ${REPO_DIR}
-                            fi
-                            echo 'Latest GitHub code downloaded'
-                        "
-                    '''
-                }
-            }
-        }
-
         stage('Validate Docker Files') {
             steps {
-                sshagent(credentials: ['app-server-ssh']) {
-                    sh '''
-                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
-                            set -e
-                            cd ${REPO_DIR}
-
-                            test -f dockerfile
-                            test -f nginx.conf
-                            test -f package.json
-
-                            echo 'Docker files validation successful'
-                        "
-                    '''
-                }
+                sh '''
+                    set -e
+                    test -f dockerfile
+                    test -f nginx.conf
+                    test -f package.json
+                    echo "Docker files validation successful"
+                '''
             }
         }
 
         stage('Build Docker Image') {
             steps {
-                sshagent(credentials: ['app-server-ssh']) {
-                    sh '''
-                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
-                            set -e
-                            cd ${REPO_DIR}
+                sh '''
+                    set -e
 
-                            docker build --pull --no-cache \
-    -t ${IMAGE_NAME}:${BUILD_NUMBER} \
-    -t ${IMAGE_NAME}:latest \
-    -f dockerfile .
+                    docker build --pull --no-cache \
+                        -t ${IMAGE_NAME}:${BUILD_NUMBER} \
+                        -t ${IMAGE_NAME}:latest \
+                        -f dockerfile .
 
-                            echo 'Docker image built successfully'
-                            docker images ${IMAGE_NAME}
-                        "
-                    '''
-                }
+                    echo "Docker image built successfully"
+                    docker images ${IMAGE_NAME}
+                '''
             }
         }
 
         stage('Trivy Security Scan') {
             steps {
-                sshagent(credentials: ['app-server-ssh']) {
-                    sh '''
-                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
-                            set -e
+                sh '''
+                    set -e
 
-                            echo 'Starting Trivy Security Scan'
+                    trivy image \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 0 \
+                        ${IMAGE_NAME}:${BUILD_NUMBER}
 
-                            trivy image \
-                                --severity HIGH,CRITICAL \
-                                --exit-code 0 \
-                                ${IMAGE_NAME}:${BUILD_NUMBER}
+                    trivy image \
+                        --severity HIGH,CRITICAL \
+                        --exit-code 0 \
+                        --format json \
+                        --output trivy-report-${BUILD_NUMBER}.json \
+                        ${IMAGE_NAME}:${BUILD_NUMBER}
 
-                            trivy image \
-                                --severity HIGH,CRITICAL \
-                                --exit-code 0 \
-                                --format json \
-                                --output ${REPO_DIR}/trivy-report-${BUILD_NUMBER}.json \
-                                ${IMAGE_NAME}:${BUILD_NUMBER}
-
-                            echo 'Trivy Security Scan completed'
-                            echo 'Security report generated'
-                        "
-                    '''
-                }
+                    echo "Trivy report generated"
+                '''
             }
         }
 
         stage('Archive Trivy Report') {
             steps {
-                sshagent(credentials: ['app-server-ssh']) {
-                    sh '''
-                        scp -o StrictHostKeyChecking=no \
-                            ${APP_USER}@${APP_SERVER}:${REPO_DIR}/trivy-report-${BUILD_NUMBER}.json \
-                            trivy-report-${BUILD_NUMBER}.json
-                    '''
-                }
-
                 archiveArtifacts(
                     artifacts: "trivy-report-${BUILD_NUMBER}.json",
                     fingerprint: true
                 )
-
                 echo 'Trivy report archived successfully'
             }
         }
-        
-stage('Trivy Security Quality Gate') {
-    steps {
-        sshagent(credentials: ['app-server-ssh']) {
-            sh '''
-                ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
-                    set -e
 
-                    echo 'Checking HIGH and CRITICAL vulnerabilities...'
+        stage('Trivy Security Quality Gate') {
+            steps {
+                sh '''
+                    set -e
 
                     trivy image \
                         --severity HIGH,CRITICAL \
                         --exit-code 1 \
                         ${IMAGE_NAME}:${BUILD_NUMBER}
 
-                    echo 'Security Quality Gate PASSED!'
-                "
-            '''
+                    echo "Trivy Security Quality Gate PASSED!"
+                '''
+            }
         }
-    }
-}
+
+        stage('Login to AWS ECR') {
+            steps {
+                sh '''
+                    set -e
+
+                    aws sts get-caller-identity
+
+                    aws ecr get-login-password \
+                        --region ${AWS_REGION} | \
+                    docker login \
+                        --username AWS \
+                        --password-stdin ${ECR_REGISTRY}
+
+                    echo "ECR login successful"
+                '''
+            }
+        }
+
+        stage('Push Docker Image to ECR') {
+            steps {
+                sh '''
+                    set -e
+
+                    docker tag \
+                        ${IMAGE_NAME}:${BUILD_NUMBER} \
+                        ${ECR_IMAGE}:${BUILD_NUMBER}
+
+                    docker tag \
+                        ${IMAGE_NAME}:${BUILD_NUMBER} \
+                        ${ECR_IMAGE}:latest
+
+                    docker push ${ECR_IMAGE}:${BUILD_NUMBER}
+                    docker push ${ECR_IMAGE}:latest
+
+                    echo "Docker images pushed successfully to ECR"
+                '''
+            }
+        }
 
         stage('Deploy Container') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
                     sh '''
-                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
-                            set -e
+                        ssh -o StrictHostKeyChecking=no \
+                            ${APP_USER}@${APP_SERVER} "
+                                set -e
 
-                            docker rm -f ${CONTAINER_NAME} || true
+                                aws sts get-caller-identity
 
-                            docker run -d \
-                                --name ${CONTAINER_NAME} \
-                                --restart unless-stopped \
-                                -p 80:80 \
-                                ${IMAGE_NAME}:${BUILD_NUMBER}
+                                aws ecr get-login-password \
+                                    --region ${AWS_REGION} | \
+                                docker login \
+                                    --username AWS \
+                                    --password-stdin ${ECR_REGISTRY}
 
-                            echo 'Container deployed successfully'
-                            docker ps
-                        "
+                                docker pull ${ECR_IMAGE}:${BUILD_NUMBER}
+
+                                docker rm -f ${CONTAINER_NAME} || true
+
+                                docker run -d \
+                                    --name ${CONTAINER_NAME} \
+                                    --restart unless-stopped \
+                                    -p 80:80 \
+                                    ${ECR_IMAGE}:${BUILD_NUMBER}
+
+                                echo 'Container deployed successfully'
+                                docker ps
+                            "
                     '''
                 }
             }
@@ -208,16 +208,17 @@ stage('Trivy Security Quality Gate') {
             steps {
                 sshagent(credentials: ['app-server-ssh']) {
                     sh '''
-                        ssh -o StrictHostKeyChecking=no ${APP_USER}@${APP_SERVER} "
-                            set -e
+                        ssh -o StrictHostKeyChecking=no \
+                            ${APP_USER}@${APP_SERVER} "
+                                set -e
 
-                            docker inspect -f '{{.State.Running}}' \
-                                ${CONTAINER_NAME} | grep -qx true
+                                docker inspect -f '{{.State.Running}}' \
+                                    ${CONTAINER_NAME} | grep -qx true
 
-                            curl -fsS http://localhost/ -o /dev/null
+                                curl -fsS http://localhost/ -o /dev/null
 
-                            echo 'Website health check successful'
-                        "
+                                echo 'Website health check successful'
+                            "
                     '''
                 }
             }
@@ -226,12 +227,11 @@ stage('Trivy Security Quality Gate') {
 
     post {
         success {
-            echo 'SUCCESS: SonarQube, Trivy scan, report archiving and deployment completed!'
+            echo 'SUCCESS: SonarQube, Trivy, ECR push and deployment completed!'
         }
 
         failure {
-            echo 'FAILED: Pipeline unsuccessful.'
-            echo 'Check the Jenkins Console Output.'
+            echo 'FAILED: Pipeline unsuccessful. Check Jenkins Console Output.'
         }
 
         always {
@@ -239,4 +239,3 @@ stage('Trivy Security Quality Gate') {
         }
     }
 }
-
