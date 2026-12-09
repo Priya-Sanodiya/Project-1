@@ -3,29 +3,43 @@ pipeline {
     agent any
 
     environment {
-        APP_USER       = 'ubuntu'
-        APP_SERVER     = '172.31.9.86'
+        GIT_REPO          = 'https://github.com/Priya-Sanodiya/Project-1.git'
+        GIT_BRANCH        = 'main'
 
-        GIT_REPO       = 'https://github.com/Priya-Sanodiya/Project-1.git'
-        GIT_BRANCH     = 'main'
+        IMAGE_NAME        = 'project-1'
 
-        IMAGE_NAME     = 'project-1'
-        CONTAINER_NAME = 'project-1-container'
-
-        AWS_REGION     = 'ap-south-1'
-        ECR_REGISTRY   = '370910343687.dkr.ecr.ap-south-1.amazonaws.com'
-        ECR_REPOSITORY = 'shopease-frontend'
-        ECR_IMAGE      = '370910343687.dkr.ecr.ap-south-1.amazonaws.com/shopease-frontend'
+        AWS_REGION        = 'ap-south-1'
+        ECR_REGISTRY      = '370910343687.dkr.ecr.ap-south-1.amazonaws.com'
+        ECR_REPOSITORY    = 'shopease-frontend'
+        ECR_IMAGE         = '370910343687.dkr.ecr.ap-south-1.amazonaws.com/shopease-frontend'
 
         SONAR_PROJECT_KEY = 'ShopEase'
+
+        ANSIBLE_DIR       = '/var/lib/jenkins/ansible-shopease'
+        ANSIBLE_INVENTORY = '/var/lib/jenkins/ansible-shopease/inventory/hosts'
+        DEV_PLAYBOOK      = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-dev.yml'
+        PROD_PLAYBOOK     = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-prod.yml'
     }
 
     stages {
 
         stage('Checkout SCM') {
             steps {
-                echo 'Checking out source code from GitHub'
+                echo 'Checking out ShopEase source code'
                 checkout scm
+            }
+        }
+
+        stage('Check Ansible Setup') {
+            steps {
+                sh '''
+                    set -e
+                    ansible-playbook --version
+                    test -r ${ANSIBLE_INVENTORY}
+                    test -r ${DEV_PLAYBOOK}
+                    test -r ${PROD_PLAYBOOK}
+                    echo "Ansible configuration verified"
+                '''
             }
         }
 
@@ -112,7 +126,6 @@ pipeline {
                     artifacts: "trivy-report-${BUILD_NUMBER}.json",
                     fingerprint: true
                 )
-                echo 'Trivy report archived successfully'
             }
         }
 
@@ -126,7 +139,7 @@ pipeline {
                         --exit-code 1 \
                         ${IMAGE_NAME}:${BUILD_NUMBER}
 
-                    echo "Trivy Security Quality Gate PASSED!"
+                    echo "Trivy Security Quality Gate PASSED"
                 '''
             }
         }
@@ -165,73 +178,67 @@ pipeline {
                     docker push ${ECR_IMAGE}:${BUILD_NUMBER}
                     docker push ${ECR_IMAGE}:latest
 
-                    echo "Docker images pushed successfully to ECR"
+                    echo "Image pushed to ECR"
+                    echo "Build tag: ${BUILD_NUMBER}"
                 '''
             }
         }
 
-        stage('Deploy Container') {
+        stage('Deploy to Development using Ansible') {
             steps {
-                sshagent(credentials: ['app-server-ssh']) {
-                    sh '''
-                        ssh -o StrictHostKeyChecking=no \
-                            ${APP_USER}@${APP_SERVER} "
-                                set -e
+                sh '''
+                    set -e
 
-                                aws sts get-caller-identity
+                    ansible-playbook \
+                        -i ${ANSIBLE_INVENTORY} \
+                        ${DEV_PLAYBOOK} \
+                        -e "ecr_tag=${BUILD_NUMBER}"
 
-                                aws ecr get-login-password \
-                                    --region ${AWS_REGION} | \
-                                docker login \
-                                    --username AWS \
-                                    --password-stdin ${ECR_REGISTRY}
+                    echo "Development deployment successful"
+                '''
+            }
+        }
 
-                                docker pull ${ECR_IMAGE}:${BUILD_NUMBER}
-
-                                docker rm -f ${CONTAINER_NAME} || true
-
-                                docker run -d \
-                                    --name ${CONTAINER_NAME} \
-                                    --restart unless-stopped \
-                                    -p 80:80 \
-                                    ${ECR_IMAGE}:${BUILD_NUMBER}
-
-                                echo 'Container deployed successfully'
-                                docker ps
-                            "
-                    '''
+        stage('Approve Production Deployment') {
+            steps {
+                script {
+                    timeout(time: 30, unit: 'MINUTES') {
+                        input(
+                            message: "Development deployment passed. Approve ShopEase build ${BUILD_NUMBER} for Production?",
+                            ok: 'Deploy to Production'
+                        )
+                    }
                 }
             }
         }
 
-        stage('Verify Deployment') {
+        stage('Deploy to Production using Ansible') {
             steps {
-                sshagent(credentials: ['app-server-ssh']) {
-                    sh '''
-                        ssh -o StrictHostKeyChecking=no \
-                            ${APP_USER}@${APP_SERVER} "
-                                set -e
+                sh '''
+                    set -e
 
-                                docker inspect -f '{{.State.Running}}' \
-                                    ${CONTAINER_NAME} | grep -qx true
+                    ansible-playbook \
+                        -i ${ANSIBLE_INVENTORY} \
+                        ${PROD_PLAYBOOK} \
+                        -e "ecr_tag=${BUILD_NUMBER}"
 
-                                curl -fsS http://localhost/ -o /dev/null
-
-                                echo 'Website health check successful'
-                            "
-                    '''
-                }
+                    echo "Production deployment successful"
+                '''
             }
         }
     }
 
     post {
         success {
-            echo 'SUCCESS: SonarQube, Trivy, ECR push and deployment completed!'
+            echo 'SUCCESS: ShopEase CI/CD completed on Development and Production!'
         }
 
         failure {
             echo 'FAILED: Pipeline unsuccessful. Check Jenkins Console Output.'
+        }
+
+        aborted {
+            echo 'Pipeline was aborted or Production approval timed out.'
         }
 
         always {
