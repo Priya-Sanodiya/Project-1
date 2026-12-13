@@ -4,7 +4,7 @@ pipeline {
 
     environment {
         GIT_REPO          = 'https://github.com/Priya-Sanodiya/Project-1.git'
-        GIT_BRANCH        = 'main'
+        GIT_BRANCH        = 'develop'
 
         IMAGE_NAME        = 'project-1'
 
@@ -20,6 +20,8 @@ pipeline {
         DEV_PLAYBOOK      = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-dev.yml'
         STAGING_PLAYBOOK  = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-staging.yml'
         PROD_PLAYBOOK     = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-prod.yml'
+
+        EMAIL_TO          = 'priyasanodiya6868gmail.com'
     }
 
     stages {
@@ -43,37 +45,29 @@ pipeline {
                     test -r ${STAGING_PLAYBOOK}
                     test -r ${PROD_PLAYBOOK}
 
-                    echo "Checking Ansible playbook syntax..."
-
                     ansible-playbook -i ${ANSIBLE_INVENTORY} ${DEV_PLAYBOOK} --syntax-check
                     ansible-playbook -i ${ANSIBLE_INVENTORY} ${STAGING_PLAYBOOK} --syntax-check
                     ansible-playbook -i ${ANSIBLE_INVENTORY} ${PROD_PLAYBOOK} --syntax-check
 
-                    echo "Ansible configuration and syntax verified"
+                    echo "Ansible configuration verified"
                 '''
             }
         }
 
-        // UNIT TESTING MUST RUN BEFORE SONARQUBE ANALYSIS
         stage('Unit Testing') {
             steps {
                 sh '''
                     set -e
 
-                    echo "Checking Node.js and npm..."
                     node --version
                     npm --version
 
-                    echo "Installing project dependencies..."
                     npm ci
-
-                    echo "Running ShopEase unit tests with coverage..."
                     npm test -- --coverage --ci
 
-                    echo "Checking Jest coverage report..."
                     test -f coverage/lcov.info
 
-                    echo "Coverage report generated successfully"
+                    echo "Unit tests completed successfully"
                 '''
             }
         }
@@ -110,9 +104,11 @@ pipeline {
             steps {
                 sh '''
                     set -e
+
                     test -f dockerfile
                     test -f nginx.conf
                     test -f package.json
+
                     echo "Docker files validation successful"
                 '''
             }
@@ -128,7 +124,6 @@ pipeline {
                         -t ${IMAGE_NAME}:latest \
                         -f dockerfile .
 
-                    echo "Docker image built successfully"
                     docker images ${IMAGE_NAME}
                 '''
             }
@@ -150,8 +145,6 @@ pipeline {
                         --format json \
                         --output trivy-report-${BUILD_NUMBER}.json \
                         ${IMAGE_NAME}:${BUILD_NUMBER}
-
-                    echo "Trivy report generated"
                 '''
             }
         }
@@ -192,8 +185,6 @@ pipeline {
                     docker login \
                         --username AWS \
                         --password-stdin ${ECR_REGISTRY}
-
-                    echo "ECR login successful"
                 '''
             }
         }
@@ -215,7 +206,6 @@ pipeline {
                     docker push ${ECR_IMAGE}:latest
 
                     echo "Image pushed to ECR"
-                    echo "Build tag: ${BUILD_NUMBER}"
                 '''
             }
         }
@@ -255,7 +245,7 @@ pipeline {
                 script {
                     timeout(time: 30, unit: 'MINUTES') {
                         input(
-                            message: "Development and Staging deployment passed. Approve ShopEase build ${BUILD_NUMBER} for Production?",
+                            message: "Development and Staging passed. Approve ShopEase build ${BUILD_NUMBER} for Production?",
                             ok: 'Deploy to Production'
                         )
                     }
@@ -279,52 +269,55 @@ pipeline {
         }
     }
 
-   
-post {
-    success {
-        echo 'SUCCESS: ShopEase CI/CD completed!'
+    post {
 
-        emailext(
-            to: 'priyasanodiya6868@gmail.com',
-            subject: "SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
-            mimeType: 'text/html',
-            body: """
-                <h2>ShopEase Deployment Successful!</h2>
-                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
-                <p><b>Status:</b> SUCCESS</p>
-                <p>Development, Staging and Production deployment completed.</p>
-                <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
-            """
-        )
-    }
+        success {
+            echo 'SUCCESS: ShopEase CI/CD completed!'
 
-    failure {
-        echo 'FAILED: Check Jenkins Console Output.'
+            emailext(
+                to: "${EMAIL_TO}",
+                subject: "SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                mimeType: 'text/html',
+                body: """
+                    <h2>ShopEase Deployment Successful!</h2>
+                    <p>Build: ${env.BUILD_NUMBER}</p>
+                    <p>Status: SUCCESS</p>
+                    <p>Development, Staging and Production deployment completed.</p>
+                    <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
+                """
+            )
+        }
 
-        emailext(
-            to: 'priyasanodiya6868@gmail.com',
-            subject: "FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
-            mimeType: 'text/html',
-            body: """
-                <h2>ShopEase Pipeline Failed</h2>
-                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
-                <p><b>Status:</b> FAILURE</p>
-                <p>Please check the Jenkins Console Output.</p>
-                <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
-            """
-        )
-    }
+        failure {
+            echo 'FAILED: ShopEase CI/CD pipeline failed.'
 
-    aborted {
-        emailext(
-            to: 'priyasanodiya6868@gmail.com',
-            subject: "ABORTED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
-            body: "ShopEase pipeline was aborted. Build: ${env.BUILD_URL}"
-        )
-    }
+            emailext(
+                to: "${EMAIL_TO}",
+                subject: "FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                mimeType: 'text/html',
+                body: """
+                    <h2>ShopEase Pipeline Failed</h2>
+                    <p>Build: ${env.BUILD_NUMBER}</p>
+                    <p>Status: FAILURE</p>
+                    <p>Please check Jenkins Console Output.</p>
+                    <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
+                """
+            )
+        }
 
-    always {
-        echo 'CI/CD Pipeline execution completed.'
+        aborted {
+            emailext(
+                to: "${EMAIL_TO}",
+                subject: "ABORTED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+                body: """
+                    ShopEase pipeline was aborted.
+                    Build: ${env.BUILD_URL}
+                """
+            )
+        }
+
+        always {
+            echo 'CI/CD Pipeline execution completed.'
+        }
     }
 }
-
