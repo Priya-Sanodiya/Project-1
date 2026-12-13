@@ -206,6 +206,38 @@ export default function Home() {
         </div>
       </section>
 
+      {/* Why ShopEase */}
+      <section className="bg-white px-5 py-12">
+        <div className="mx-auto grid max-w-7xl gap-6 text-center md:grid-cols-3">
+          <div className="rounded-xl bg-indigo-50 p-6">
+            <h3 className="text-xl font-bold text-indigo-700">
+              🚚 Free Delivery
+            </h3>
+            <p className="mt-2 text-gray-600">
+              Enjoy convenient shopping.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-orange-50 p-6">
+            <h3 className="text-xl font-bold text-orange-600">
+              ⭐ Quality Products
+            </h3>
+            <p className="mt-2 text-gray-600">
+              Explore our product collection.
+            </p>
+          </div>
+
+          <div className="rounded-xl bg-indigo-50 p-6">
+            <h3 className="text-xl font-bold text-indigo-700">
+              🔒 Secure Shopping
+            </h3>
+            <p className="mt-2 text-gray-600">
+              Shop with confidence.
+            </p>
+          </div>
+        </div>
+      </section>
+
       {/* Categories */}
       <section id="categories" className="mx-auto max-w-7xl px-5 py-16">
         <div className="mb-8 text-center">
