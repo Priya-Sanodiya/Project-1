@@ -31,19 +31,30 @@ pipeline {
             }
         }
 
-        stage('Check Ansible Setup') {
-            steps {
-                sh '''
-                    set -e
-                    ansible-playbook --version
-                    test -r ${ANSIBLE_INVENTORY}
-                    test -r ${DEV_PLAYBOOK}
-                    test -r ${STAGING_PLAYBOOK}
-                    test -r ${PROD_PLAYBOOK}
-                    echo "Ansible configuration verified"
-                '''
-            }
-        }
+      
+stage('Check Ansible Setup') {
+    steps {
+        sh '''
+            set -e
+
+            ansible-playbook --version
+
+            test -r ${ANSIBLE_INVENTORY}
+            test -r ${DEV_PLAYBOOK}
+            test -r ${STAGING_PLAYBOOK}
+            test -r ${PROD_PLAYBOOK}
+
+            echo "Checking Ansible playbook syntax..."
+
+            ansible-playbook -i ${ANSIBLE_INVENTORY} ${DEV_PLAYBOOK} --syntax-check
+            ansible-playbook -i ${ANSIBLE_INVENTORY} ${STAGING_PLAYBOOK} --syntax-check
+            ansible-playbook -i ${ANSIBLE_INVENTORY} ${PROD_PLAYBOOK} --syntax-check
+
+            echo "Ansible configuration and syntax verified"
+        '''
+    }
+}
+
 
         stage('SonarQube Code Analysis') {
             steps {
