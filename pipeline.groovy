@@ -18,6 +18,7 @@ pipeline {
         ANSIBLE_DIR       = '/var/lib/jenkins/ansible-shopease'
         ANSIBLE_INVENTORY = '/var/lib/jenkins/ansible-shopease/inventory/hosts'
         DEV_PLAYBOOK      = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-dev.yml'
+        STAGING_PLAYBOOK  = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-staging.yml'
         PROD_PLAYBOOK     = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-prod.yml'
     }
 
@@ -37,6 +38,7 @@ pipeline {
                     ansible-playbook --version
                     test -r ${ANSIBLE_INVENTORY}
                     test -r ${DEV_PLAYBOOK}
+                    test -r ${STAGING_PLAYBOOK}
                     test -r ${PROD_PLAYBOOK}
                     echo "Ansible configuration verified"
                 '''
@@ -200,22 +202,26 @@ pipeline {
         }
 
         stage('Deploy to Staging using Ansible') {
-    steps {
-        sh '''
-            ansible-playbook \
-            -i /var/lib/jenkins/ansible-shopease/inventory/hosts \
-            /var/lib/jenkins/ansible-shopease/playbooks/deploy-staging.yml \
-            -e "ecr_tag=${BUILD_NUMBER}"
-        '''
-    }
-}
+            steps {
+                sh '''
+                    set -e
+
+                    ansible-playbook \
+                        -i ${ANSIBLE_INVENTORY} \
+                        ${STAGING_PLAYBOOK} \
+                        -e "ecr_tag=${BUILD_NUMBER}"
+
+                    echo "Staging deployment successful"
+                '''
+            }
+        }
 
         stage('Approve Production Deployment') {
             steps {
                 script {
                     timeout(time: 30, unit: 'MINUTES') {
                         input(
-                            message: "Development deployment passed. Approve ShopEase build ${BUILD_NUMBER} for Production?",
+                            message: "Development and Staging deployment passed. Approve ShopEase build ${BUILD_NUMBER} for Production?",
                             ok: 'Deploy to Production'
                         )
                     }
@@ -241,7 +247,7 @@ pipeline {
 
     post {
         success {
-            echo 'SUCCESS: ShopEase CI/CD completed on Development and Production!'
+            echo 'SUCCESS: ShopEase CI/CD completed on Development, Staging and Production!'
         }
 
         failure {
