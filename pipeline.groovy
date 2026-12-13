@@ -279,21 +279,52 @@ pipeline {
         }
     }
 
-    post {
-        success {
-            echo 'SUCCESS: ShopEase CI/CD completed on Development, Staging and Production!'
-        }
+   
+post {
+    success {
+        echo 'SUCCESS: ShopEase CI/CD completed!'
 
-        failure {
-            echo 'FAILED: Pipeline unsuccessful. Check Jenkins Console Output.'
-        }
+        emailext(
+            to: 'priyasanodiya6868@gmail.com',
+            subject: "SUCCESS: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+            mimeType: 'text/html',
+            body: """
+                <h2>ShopEase Deployment Successful!</h2>
+                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
+                <p><b>Status:</b> SUCCESS</p>
+                <p>Development, Staging and Production deployment completed.</p>
+                <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
+            """
+        )
+    }
 
-        aborted {
-            echo 'Pipeline was aborted or Production approval timed out.'
-        }
+    failure {
+        echo 'FAILED: Check Jenkins Console Output.'
 
-        always {
-            echo 'CI/CD Pipeline execution completed.'
-        }
+        emailext(
+            to: 'priyasanodiya6868@gmail.com',
+            subject: "FAILED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+            mimeType: 'text/html',
+            body: """
+                <h2>ShopEase Pipeline Failed</h2>
+                <p><b>Build:</b> ${env.BUILD_NUMBER}</p>
+                <p><b>Status:</b> FAILURE</p>
+                <p>Please check the Jenkins Console Output.</p>
+                <p><a href="${env.BUILD_URL}">View Jenkins Build</a></p>
+            """
+        )
+    }
+
+    aborted {
+        emailext(
+            to: 'priyasanodiya6868@gmail.com',
+            subject: "ABORTED: ${env.JOB_NAME} #${env.BUILD_NUMBER}",
+            body: "ShopEase pipeline was aborted. Build: ${env.BUILD_URL}"
+        )
+    }
+
+    always {
+        echo 'CI/CD Pipeline execution completed.'
     }
 }
+
