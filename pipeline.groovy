@@ -31,30 +31,52 @@ pipeline {
             }
         }
 
-      
-stage('Check Ansible Setup') {
-    steps {
-        sh '''
-            set -e
+        stage('Check Ansible Setup') {
+            steps {
+                sh '''
+                    set -e
 
-            ansible-playbook --version
+                    ansible-playbook --version
 
-            test -r ${ANSIBLE_INVENTORY}
-            test -r ${DEV_PLAYBOOK}
-            test -r ${STAGING_PLAYBOOK}
-            test -r ${PROD_PLAYBOOK}
+                    test -r ${ANSIBLE_INVENTORY}
+                    test -r ${DEV_PLAYBOOK}
+                    test -r ${STAGING_PLAYBOOK}
+                    test -r ${PROD_PLAYBOOK}
 
-            echo "Checking Ansible playbook syntax..."
+                    echo "Checking Ansible playbook syntax..."
 
-            ansible-playbook -i ${ANSIBLE_INVENTORY} ${DEV_PLAYBOOK} --syntax-check
-            ansible-playbook -i ${ANSIBLE_INVENTORY} ${STAGING_PLAYBOOK} --syntax-check
-            ansible-playbook -i ${ANSIBLE_INVENTORY} ${PROD_PLAYBOOK} --syntax-check
+                    ansible-playbook -i ${ANSIBLE_INVENTORY} ${DEV_PLAYBOOK} --syntax-check
+                    ansible-playbook -i ${ANSIBLE_INVENTORY} ${STAGING_PLAYBOOK} --syntax-check
+                    ansible-playbook -i ${ANSIBLE_INVENTORY} ${PROD_PLAYBOOK} --syntax-check
 
-            echo "Ansible configuration and syntax verified"
-        '''
-    }
-}
+                    echo "Ansible configuration and syntax verified"
+                '''
+            }
+        }
 
+        // UNIT TESTING MUST RUN BEFORE SONARQUBE ANALYSIS
+        stage('Unit Testing') {
+            steps {
+                sh '''
+                    set -e
+
+                    echo "Checking Node.js and npm..."
+                    node --version
+                    npm --version
+
+                    echo "Installing project dependencies..."
+                    npm ci
+
+                    echo "Running ShopEase unit tests with coverage..."
+                    npm test -- --coverage --ci
+
+                    echo "Checking Jest coverage report..."
+                    test -f coverage/lcov.info
+
+                    echo "Coverage report generated successfully"
+                '''
+            }
+        }
 
         stage('SonarQube Code Analysis') {
             steps {
@@ -67,7 +89,8 @@ stage('Check Ansible Setup') {
                             -Dsonar.projectKey=${SONAR_PROJECT_KEY} \
                             -Dsonar.projectName=ShopEase \
                             -Dsonar.sources=. \
-                            -Dsonar.exclusions=**/node_modules/**,**/.next/**,**/out/**,**/coverage/** \
+                            -Dsonar.javascript.lcov.reportPaths=coverage/lcov.info \
+                            -Dsonar.exclusions=**/node_modules/**,**/.next/**,**/out/**,**/coverage/**,**/__tests__/** \
                             -Dsonar.sourceEncoding=UTF-8
                         """
                     }
@@ -82,21 +105,6 @@ stage('Check Ansible Setup') {
                 }
             }
         }
-        
-stage('Unit Testing') {
-    steps {
-        sh '''
-            set -e
-
-            echo "Running ShopEase unit tests..."
-
-            npm ci
-            npm test -- --ci
-
-            echo "All unit tests passed successfully"
-        '''
-    }
-}
 
         stage('Validate Docker Files') {
             steps {
