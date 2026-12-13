@@ -82,6 +82,21 @@ stage('Check Ansible Setup') {
                 }
             }
         }
+        
+stage('Unit Testing') {
+    steps {
+        sh '''
+            set -e
+
+            echo "Running ShopEase unit tests..."
+
+            npm ci
+            npm test -- --ci
+
+            echo "All unit tests passed successfully"
+        '''
+    }
+}
 
         stage('Validate Docker Files') {
             steps {
