@@ -199,6 +199,17 @@ pipeline {
             }
         }
 
+        stage('Deploy to Staging using Ansible') {
+    steps {
+        sh '''
+            ansible-playbook \
+            -i /var/lib/jenkins/ansible-shopease/inventory/hosts \
+            /var/lib/jenkins/ansible-shopease/playbooks/deploy-staging.yml \
+            -e "ecr_tag=${BUILD_NUMBER}"
+        '''
+    }
+}
+
         stage('Approve Production Deployment') {
             steps {
                 script {
