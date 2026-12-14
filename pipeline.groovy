@@ -21,7 +21,7 @@ pipeline {
         STAGING_PLAYBOOK  = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-staging.yml'
         PROD_PLAYBOOK     = '/var/lib/jenkins/ansible-shopease/playbooks/deploy-prod.yml'
 
-        EMAIL_TO          = 'priyasanodiya6868gmail.com'
+        EMAIL_TO = 'priyasanodiya6868@gmail.com'
     }
 
     stages {
